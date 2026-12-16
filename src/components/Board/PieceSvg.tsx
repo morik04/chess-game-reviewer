@@ -13,7 +13,7 @@ interface PieceSvgProps {
 export const PieceSvg: React.FC<PieceSvgProps> = React.memo(
   ({ color, type, className = 'w-full h-full' }) => (
     <img
-      src={`/pieces/${color}${type}.png`}
+      src={`${import.meta.env.BASE_URL}pieces/${color}${type}.png`}
       alt=""
       aria-hidden="true"
       draggable={false}

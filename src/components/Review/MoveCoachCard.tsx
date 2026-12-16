@@ -58,7 +58,7 @@ const LCoachAvatar: React.FC<{ ringColor?: string }> = ({ ringColor }) => (
       style={{ borderColor: ringColor ?? '#3d3a36' }}
     >
       <img
-        src="/coach-l.jpg"
+        src={`${import.meta.env.BASE_URL}coach-l.jpg`}
         alt="L from Death Note"
         className="h-full w-full object-cover object-top"
       />

@@ -62,9 +62,10 @@ export class StockfishWorkerAdapter implements EngineAdapter {
   }
 
   private async bootstrapWorker(): Promise<EngineStatus> {
+    const baseUrl = import.meta.env.BASE_URL || '/';
     let manifest: StockfishManifest = {};
     try {
-      const res = await fetch('/stockfish/manifest.json');
+      const res = await fetch(`${baseUrl}stockfish/manifest.json`);
       if (res.ok) {
         manifest = (await res.json()) as StockfishManifest;
       }
@@ -80,10 +81,10 @@ export class StockfishWorkerAdapter implements EngineAdapter {
 
     const candidates: Array<{ url: string; variant: 'multi-threaded' | 'single-threaded' }> = [];
     if (canUseMultiThread && manifest.multi) {
-      candidates.push({ url: `/stockfish/${manifest.multi}`, variant: 'multi-threaded' });
+      candidates.push({ url: `${baseUrl}stockfish/${manifest.multi}`, variant: 'multi-threaded' });
     }
     if (manifest.single) {
-      candidates.push({ url: `/stockfish/${manifest.single}`, variant: 'single-threaded' });
+      candidates.push({ url: `${baseUrl}stockfish/${manifest.single}`, variant: 'single-threaded' });
     }
     if (candidates.length === 0) {
       throw new Error(
