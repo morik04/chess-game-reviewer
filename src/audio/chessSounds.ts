@@ -1,10 +1,12 @@
 export type ChessSoundType =
   | 'move'
+  | 'move-opponent'
   | 'capture'
   | 'castle'
   | 'check'
   | 'checkmate'
-  | 'promote';
+  | 'promote'
+  | 'illegal';
 
 export interface MoveSoundFlags {
   isCheckmate?: boolean;
@@ -12,10 +14,40 @@ export interface MoveSoundFlags {
   promotion?: string | null;
   isCastle?: boolean;
   isCapture?: boolean;
+  isOpponent?: boolean;
 }
+
+type SoundFileKey =
+  | 'move'
+  | 'move-opponent'
+  | 'capture'
+  | 'castle'
+  | 'check'
+  | 'promote'
+  | 'game-end'
+  | 'illegal';
+
+const SOUND_FILES: Record<SoundFileKey, string> = {
+  move: 'sounds/move-self.mp3',
+  'move-opponent': 'sounds/move-opponent.mp3',
+  capture: 'sounds/capture.mp3',
+  castle: 'sounds/castle.mp3',
+  check: 'sounds/move-check.mp3',
+  promote: 'sounds/promote.mp3',
+  'game-end': 'sounds/game-end.mp3',
+  illegal: 'sounds/illegal.mp3',
+};
 
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
+const decodedBuffers = new Map<SoundFileKey, AudioBuffer>();
+const pendingLoads = new Map<SoundFileKey, Promise<AudioBuffer | null>>();
+
+function getSoundUrl(key: SoundFileKey): string {
+  const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  return `${normalizedBase}${SOUND_FILES[key]}`;
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -41,99 +73,194 @@ function getAudioContext(): AudioContext | null {
   return audioCtx;
 }
 
+async function loadSoundBuffer(key: SoundFileKey, ctx: AudioContext): Promise<AudioBuffer | null> {
+  const cached = decodedBuffers.get(key);
+  if (cached) return cached;
+
+  const inflight = pendingLoads.get(key);
+  if (inflight) return inflight;
+
+  if (typeof fetch !== 'function') return null;
+
+  const promise = (async () => {
+    try {
+      const response = await fetch(getSoundUrl(key));
+      if (!response.ok) return null;
+      const arrayBuffer = await response.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arrayBuffer);
+      decodedBuffers.set(key, decoded);
+      return decoded;
+    } catch {
+      return null;
+    } finally {
+      pendingLoads.delete(key);
+    }
+  })();
+
+  pendingLoads.set(key, promise);
+  return promise;
+}
+
+/**
+ * Warms the decoded Web Audio buffer cache for zero-latency Chess.com sound playback.
+ */
+export function preloadChessSounds(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  (Object.keys(SOUND_FILES) as SoundFileKey[]).forEach((key) => {
+    void loadSoundBuffer(key, ctx);
+  });
+}
+
+function playDecodedBuffer(
+  ctx: AudioContext,
+  buffer: AudioBuffer,
+  delaySeconds = 0,
+  volume = 0.85
+): void {
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(volume, ctx.currentTime + delaySeconds);
+
+  source.connect(gain);
+  gain.connect(ctx.destination);
+  source.start(ctx.currentTime + delaySeconds);
+}
+
+function playHtmlAudioFallback(key: SoundFileKey, delayMs = 0, volume = 0.85): boolean {
+  if (typeof Audio === 'undefined') return false;
+  try {
+    const audio = new Audio(getSoundUrl(key));
+    audio.volume = volume;
+    const trigger = () => {
+      void audio.play().catch(() => {
+        // Ignore autoplay restrictions
+      });
+    };
+    if (delayMs > 0) {
+      window.setTimeout(trigger, delayMs);
+    } else {
+      trigger();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
   if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) {
     return noiseBuffer;
   }
-  const length = Math.floor(ctx.sampleRate * 0.16);
+  const length = Math.floor(ctx.sampleRate * 0.14);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < length; i++) {
-    // Exponentially tapered white noise for crisp wooden transient
-    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.025));
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.02));
   }
   noiseBuffer = buffer;
   return buffer;
 }
 
-function playWoodTap(
+function playSynthWoodTap(
   ctx: AudioContext,
   startTime: number,
-  opts: {
-    volume: number;
-    pitch: number;
-    brightness: number;
-    decay: number;
-  }
+  opts: { volume: number; pitch: number; brightness: number; decay: number }
 ): void {
   const { volume, pitch, brightness, decay } = opts;
 
-  // 1. Woody impact transient (filtered noise burst)
   const noiseSrc = ctx.createBufferSource();
   noiseSrc.buffer = getNoiseBuffer(ctx);
 
   const bandpass = ctx.createBiquadFilter();
   bandpass.type = 'bandpass';
   bandpass.frequency.setValueAtTime(brightness, startTime);
-  bandpass.Q.setValueAtTime(1.8, startTime);
+  bandpass.Q.setValueAtTime(1.6, startTime);
 
   const noiseGain = ctx.createGain();
   noiseGain.gain.setValueAtTime(0.0001, startTime);
-  noiseGain.gain.linearRampToValueAtTime(volume * 0.9, startTime + 0.003);
-  noiseGain.gain.exponentialRampToValueAtTime(0.0001, startTime + decay * 0.7);
+  noiseGain.gain.linearRampToValueAtTime(volume, startTime + 0.002);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, startTime + decay * 0.65);
 
   noiseSrc.connect(bandpass);
   bandpass.connect(noiseGain);
   noiseGain.connect(ctx.destination);
 
   noiseSrc.start(startTime);
-  noiseSrc.stop(startTime + decay + 0.04);
+  noiseSrc.stop(startTime + decay + 0.03);
 
-  // 2. Hollow wooden board resonance (pitched thud)
   const osc = ctx.createOscillator();
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(pitch * 1.4, startTime);
-  osc.frequency.exponentialRampToValueAtTime(Math.max(40, pitch * 0.68), startTime + decay);
-
-  const lowpass = ctx.createBiquadFilter();
-  lowpass.type = 'lowpass';
-  lowpass.frequency.setValueAtTime(pitch * 3.2, startTime);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(pitch * 1.35, startTime);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(45, pitch * 0.65), startTime + decay);
 
   const oscGain = ctx.createGain();
   oscGain.gain.setValueAtTime(0.0001, startTime);
-  oscGain.gain.linearRampToValueAtTime(volume * 0.72, startTime + 0.004);
+  oscGain.gain.linearRampToValueAtTime(volume * 0.55, startTime + 0.003);
   oscGain.gain.exponentialRampToValueAtTime(0.0001, startTime + decay);
 
-  osc.connect(lowpass);
-  lowpass.connect(oscGain);
+  osc.connect(oscGain);
   oscGain.connect(ctx.destination);
 
   osc.start(startTime);
   osc.stop(startTime + decay + 0.02);
 }
 
-function playTone(
-  ctx: AudioContext,
-  startTime: number,
-  freq: number,
-  duration: number,
-  volume: number,
-  type: OscillatorType = 'sine'
-): void {
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, startTime);
+function playSynthesizedFallback(ctx: AudioContext, key: SoundFileKey, delaySeconds = 0): void {
+  const start = ctx.currentTime + 0.005 + delaySeconds;
+  switch (key) {
+    case 'move':
+      playSynthWoodTap(ctx, start, { volume: 0.42, pitch: 165, brightness: 1050, decay: 0.055 });
+      break;
+    case 'move-opponent':
+      playSynthWoodTap(ctx, start, { volume: 0.38, pitch: 145, brightness: 920, decay: 0.055 });
+      break;
+    case 'capture':
+      playSynthWoodTap(ctx, start, { volume: 0.38, pitch: 290, brightness: 2100, decay: 0.035 });
+      playSynthWoodTap(ctx, start + 0.015, { volume: 0.62, pitch: 138, brightness: 1500, decay: 0.075 });
+      break;
+    case 'castle':
+      playSynthWoodTap(ctx, start, { volume: 0.42, pitch: 160, brightness: 1020, decay: 0.055 });
+      playSynthWoodTap(ctx, start + 0.095, { volume: 0.45, pitch: 200, brightness: 1240, decay: 0.055 });
+      break;
+    case 'check':
+      playSynthWoodTap(ctx, start, { volume: 0.58, pitch: 155, brightness: 1750, decay: 0.07 });
+      break;
+    case 'promote':
+      playSynthWoodTap(ctx, start, { volume: 0.48, pitch: 220, brightness: 1500, decay: 0.06 });
+      break;
+    case 'game-end':
+      playSynthWoodTap(ctx, start, { volume: 0.55, pitch: 120, brightness: 1200, decay: 0.1 });
+      break;
+    case 'illegal':
+      playSynthWoodTap(ctx, start, { volume: 0.3, pitch: 110, brightness: 600, decay: 0.045 });
+      playSynthWoodTap(ctx, start + 0.07, { volume: 0.25, pitch: 95, brightness: 520, decay: 0.045 });
+      break;
+  }
+}
 
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, startTime);
-  gain.gain.linearRampToValueAtTime(volume, startTime + 0.008);
-  gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+function playFileKey(key: SoundFileKey, delaySeconds = 0, volume = 0.85): void {
+  if (typeof window === 'undefined') return;
 
-  osc.connect(gain);
-  gain.connect(ctx.destination);
+  const ctx = getAudioContext();
+  if (ctx) {
+    const cached = decodedBuffers.get(key);
+    if (cached) {
+      playDecodedBuffer(ctx, cached, delaySeconds, volume);
+      return;
+    }
 
-  osc.start(startTime);
-  osc.stop(startTime + duration + 0.02);
+    // Start decoding for all future plays, and use HTMLAudio immediately for zero-wait first play
+    void loadSoundBuffer(key, ctx);
+    if (!playHtmlAudioFallback(key, Math.round(delaySeconds * 1000), volume)) {
+      playSynthesizedFallback(ctx, key, delaySeconds);
+    }
+    return;
+  }
+
+  playHtmlAudioFallback(key, Math.round(delaySeconds * 1000), volume);
 }
 
 export function getMoveSoundType(flags?: MoveSoundFlags | null): ChessSoundType {
@@ -143,91 +270,39 @@ export function getMoveSoundType(flags?: MoveSoundFlags | null): ChessSoundType 
   if (flags.promotion) return 'promote';
   if (flags.isCastle) return 'castle';
   if (flags.isCapture) return 'capture';
+  if (flags.isOpponent) return 'move-opponent';
   return 'move';
 }
 
 export function playChessSound(type: ChessSoundType): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  const now = ctx.currentTime + 0.005;
+  if (typeof window === 'undefined') return;
 
   switch (type) {
     case 'move':
-      playWoodTap(ctx, now, {
-        volume: 0.45,
-        pitch: 185,
-        brightness: 1150,
-        decay: 0.065,
-      });
+      playFileKey('move');
       break;
-
+    case 'move-opponent':
+      playFileKey('move-opponent');
+      break;
     case 'capture':
-      // Crisp piece knock followed immediately by firmer board impact
-      playWoodTap(ctx, now, {
-        volume: 0.36,
-        pitch: 310,
-        brightness: 2200,
-        decay: 0.04,
-      });
-      playWoodTap(ctx, now + 0.018, {
-        volume: 0.62,
-        pitch: 148,
-        brightness: 1550,
-        decay: 0.085,
-      });
+      playFileKey('capture');
       break;
-
     case 'castle':
-      // Classic double wooden clack (King then Rook)
-      playWoodTap(ctx, now, {
-        volume: 0.44,
-        pitch: 172,
-        brightness: 1100,
-        decay: 0.065,
-      });
-      playWoodTap(ctx, now + 0.105, {
-        volume: 0.46,
-        pitch: 215,
-        brightness: 1320,
-        decay: 0.065,
-      });
+      playFileKey('castle');
       break;
-
     case 'promote':
-      playWoodTap(ctx, now, {
-        volume: 0.46,
-        pitch: 200,
-        brightness: 1400,
-        decay: 0.065,
-      });
-      playTone(ctx, now + 0.03, 587.33, 0.14, 0.14, 'triangle');
-      playTone(ctx, now + 0.1, 880, 0.22, 0.16, 'triangle');
+      playFileKey('promote');
       break;
-
     case 'check':
-      playWoodTap(ctx, now, {
-        volume: 0.52,
-        pitch: 170,
-        brightness: 1650,
-        decay: 0.075,
-      });
-      // Distinct crisp alert overtone
-      playTone(ctx, now + 0.015, 523.25, 0.15, 0.13, 'triangle');
-      playTone(ctx, now + 0.015, 783.99, 0.18, 0.1, 'sine');
+      playFileKey('check');
       break;
-
     case 'checkmate':
-      playWoodTap(ctx, now, {
-        volume: 0.64,
-        pitch: 135,
-        brightness: 1700,
-        decay: 0.095,
-      });
-      // Dramatic resolving stinger
-      playTone(ctx, now + 0.03, 392.0, 0.35, 0.15, 'triangle');
-      playTone(ctx, now + 0.12, 523.25, 0.42, 0.17, 'triangle');
-      playTone(ctx, now + 0.12, 261.63, 0.45, 0.14, 'sine');
+      // Chess.com plays the check impact followed immediately by the game-end sound
+      playFileKey('check', 0, 0.8);
+      playFileKey('game-end', 0.08, 0.88);
+      break;
+    case 'illegal':
+      playFileKey('illegal', 0, 0.65);
       break;
   }
 }

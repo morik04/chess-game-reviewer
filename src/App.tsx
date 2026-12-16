@@ -11,11 +11,21 @@ import {
   X,
 } from 'lucide-react';
 import { useReviewStore, type BoardTheme } from './store/useReviewStore';
-import { DEPTH_PRESETS, type AnalysisDepthPreset, type ArrowSpec } from './types/review';
+import {
+  DEPTH_PRESETS,
+  type AnalysisDepthPreset,
+  type AnalyzedMove,
+  type ArrowSpec,
+} from './types/review';
 import type { NormalizedScore } from './types/engine';
 import { CLASSIFICATION_META } from './analysis/moveClassifier';
 import { getMaterialSummary } from './chess/material';
-import { getMoveSoundType, playChessSound, type ChessSoundType } from './audio/chessSounds';
+import {
+  getMoveSoundType,
+  playChessSound,
+  preloadChessSounds,
+  type ChessSoundType,
+} from './audio/chessSounds';
 import { ChessBoard } from './components/Board/ChessBoard';
 import { EvalBar } from './components/Review/EvalBar';
 import { EvalGraph } from './components/Review/EvalGraph';
@@ -41,6 +51,62 @@ function formatStockfishModel(engineName?: string): string {
   return /lite/i.test(cleaned) ? cleaned : `${cleaned} Lite`;
 }
 
+function buildArrowsForAnalyzedMove(
+  move: AnalyzedMove,
+  opts: { showBestArrow: boolean; showPlayedArrow: boolean; showRefutationArrow: boolean }
+): ArrowSpec[] {
+  const arrows: ArrowSpec[] = [];
+  const cls = move.classification;
+  const isSuboptimal = cls === 'inaccuracy' || cls === 'mistake' || cls === 'blunder';
+
+  if (opts.showPlayedArrow && isSuboptimal) {
+    arrows.push({
+      from: move.from,
+      to: move.to,
+      color: CLASSIFICATION_META[cls].color,
+      opacity: 0.72,
+      kind: 'played',
+    });
+  }
+
+  if (opts.showBestArrow && move.bestMoveUci) {
+    const bestPts = parseUciEndpoints(move.bestMoveUci);
+    const sameAsPlayed = bestPts && bestPts.from === move.from && bestPts.to === move.to;
+    if (bestPts && (isSuboptimal || !sameAsPlayed)) {
+      arrows.push({
+        from: bestPts.from,
+        to: bestPts.to,
+        color: '#81b64c',
+        opacity: 0.86,
+        kind: 'best',
+      });
+    } else if (bestPts && sameAsPlayed && (cls === 'best' || cls === 'great' || cls === 'brilliant')) {
+      arrows.push({
+        from: bestPts.from,
+        to: bestPts.to,
+        color: CLASSIFICATION_META[cls].color,
+        opacity: 0.75,
+        kind: 'best',
+      });
+    }
+  }
+
+  if (opts.showRefutationArrow && isSuboptimal) {
+    const threatPts = parseUciEndpoints(move.linesAfter[0]?.pv[0]);
+    if (threatPts) {
+      arrows.push({
+        from: threatPts.from,
+        to: threatPts.to,
+        color: '#ca3431',
+        opacity: 0.8,
+        kind: 'refutation',
+      });
+    }
+  }
+
+  return arrows;
+}
+
 export function App() {
   const {
     game,
@@ -49,6 +115,7 @@ export function App() {
     summary,
     activePly,
     previewLine,
+    exploration,
     flipped,
     depthPreset,
     isAnalyzing,
@@ -64,6 +131,10 @@ export function App() {
     loadPgn,
     setActivePly,
     stepMove,
+    playUserMove,
+    setExplorationStep,
+    undoExplorationMove,
+    exitExploration,
     toggleFlip,
     setDepthPreset,
     setShowBestArrow,
@@ -93,6 +164,20 @@ export function App() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  // Preload Chess.com audio buffers on first interaction for zero-latency playback
+  useEffect(() => {
+    if (!soundEnabled || typeof window === 'undefined') return;
+    const warm = () => {
+      preloadChessSounds();
+    };
+    window.addEventListener('pointerdown', warm, { once: true });
+    window.addEventListener('keydown', warm, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', warm);
+      window.removeEventListener('keydown', warm);
+    };
+  }, [soundEnabled]);
+
   // Automatically start Stockfish review on initial load (including the default sample game)
   const hasAutoAnalyzedRef = useRef(false);
   useEffect(() => {
@@ -104,6 +189,9 @@ export function App() {
     }
   }, []);
 
+  const topColor = flipped ? 'w' : 'b';
+  const bottomColor = flipped ? 'b' : 'w';
+
   const activeParsedMove = useMemo(() => {
     if (!game || activePly <= 0) return null;
     return game.moves[activePly - 1] ?? null;
@@ -114,9 +202,15 @@ export function App() {
     return analyzedMoves.find((m) => m.ply === activePly) ?? null;
   }, [analyzedMoves, activePly]);
 
-  // Compute displayed board FEN, lastMove highlight, and arrows (handling previewLine overrides)
+  const activeExplorationNode = useMemo(() => {
+    if (!exploration || exploration.step <= 0) return null;
+    return exploration.moves[exploration.step - 1] ?? null;
+  }, [exploration]);
+
+  // Compute displayed board FEN, lastMove highlight, classification, and arrows
   const boardView = useMemo(() => {
     const defaultFen = game?.initialFen ?? new Chess().fen();
+    const arrowOpts = { showBestArrow, showPlayedArrow, showRefutationArrow };
 
     if (previewLine) {
       const chess = new Chess(previewLine.baseFen);
@@ -138,6 +232,7 @@ export function App() {
             promotion: moved.promotion,
             isCastle: moved.flags.includes('k') || moved.flags.includes('q'),
             isCapture: moved.flags.includes('c') || moved.flags.includes('e'),
+            isOpponent: moved.color === topColor,
           });
         }
       }
@@ -164,75 +259,70 @@ export function App() {
       };
     }
 
+    if (exploration) {
+      if (activeExplorationNode) {
+        const parsed = activeExplorationNode.parsed;
+        const analyzed = activeExplorationNode.analyzed;
+        const arrows = analyzed ? buildArrowsForAnalyzedMove(analyzed, arrowOpts) : [];
+        return {
+          fen: parsed.fenAfter,
+          lastMove: { from: parsed.from, to: parsed.to },
+          classification: analyzed?.classification ?? null,
+          arrows,
+          moveSound: getMoveSoundType({
+            ...parsed,
+            isOpponent: parsed.color === topColor,
+          }),
+        };
+      }
+
+      // exploration.step === 0: sitting on the anchor position
+      const mainFen = activeParsedMove ? activeParsedMove.fenAfter : defaultFen;
+      if (exploration.anchorFen !== mainFen) {
+        const arrows: ArrowSpec[] = [];
+        if (showBestArrow && exploration.anchorEval?.bestMove) {
+          const pts = parseUciEndpoints(exploration.anchorEval.bestMove);
+          if (pts) {
+            arrows.push({
+              from: pts.from,
+              to: pts.to,
+              color: '#81b64c',
+              opacity: 0.82,
+              kind: 'best',
+            });
+          }
+        }
+        return {
+          fen: exploration.anchorFen,
+          lastMove: null,
+          classification: null,
+          arrows,
+          moveSound: 'move' as ChessSoundType,
+        };
+      }
+    }
+
     const fen = activeParsedMove ? activeParsedMove.fenAfter : defaultFen;
     const lastMove = activeParsedMove
       ? { from: activeParsedMove.from, to: activeParsedMove.to }
       : null;
 
-    const arrows: ArrowSpec[] = [];
-
+    let arrows: ArrowSpec[] = [];
     if (activePly === 0 && initialEval && showBestArrow) {
       const pts = parseUciEndpoints(initialEval.bestMove);
       if (pts) {
-        arrows.push({
-          from: pts.from,
-          to: pts.to,
-          color: '#81b64c',
-          opacity: 0.82,
-          kind: 'best',
-        });
+        arrows = [
+          {
+            from: pts.from,
+            to: pts.to,
+            color: '#81b64c',
+            opacity: 0.82,
+            kind: 'best',
+          },
+        ];
       }
     } else if (activeAnalyzedMove) {
-      const cls = activeAnalyzedMove.classification;
-      const isSuboptimal = cls === 'inaccuracy' || cls === 'mistake' || cls === 'blunder';
-
-      if (showPlayedArrow && isSuboptimal) {
-        arrows.push({
-          from: activeAnalyzedMove.from,
-          to: activeAnalyzedMove.to,
-          color: CLASSIFICATION_META[cls].color,
-          opacity: 0.72,
-          kind: 'played',
-        });
-      }
-
-      if (showBestArrow && activeAnalyzedMove.bestMoveUci) {
-        const bestPts = parseUciEndpoints(activeAnalyzedMove.bestMoveUci);
-        const sameAsPlayed =
-          bestPts &&
-          bestPts.from === activeAnalyzedMove.from &&
-          bestPts.to === activeAnalyzedMove.to;
-        if (bestPts && (isSuboptimal || !sameAsPlayed)) {
-          arrows.push({
-            from: bestPts.from,
-            to: bestPts.to,
-            color: '#81b64c',
-            opacity: 0.86,
-            kind: 'best',
-          });
-        } else if (bestPts && sameAsPlayed && (cls === 'best' || cls === 'great' || cls === 'brilliant')) {
-          arrows.push({
-            from: bestPts.from,
-            to: bestPts.to,
-            color: CLASSIFICATION_META[cls].color,
-            opacity: 0.75,
-            kind: 'best',
-          });
-        }
-      }
-
-      if (showRefutationArrow && isSuboptimal) {
-        const threatPts = parseUciEndpoints(activeAnalyzedMove.linesAfter[0]?.pv[0]);
-        if (threatPts) {
-          arrows.push({
-            from: threatPts.from,
-            to: threatPts.to,
-            color: '#ca3431',
-            opacity: 0.8,
-            kind: 'refutation',
-          });
-        }
-      }
+      arrows = buildArrowsForAnalyzedMove(activeAnalyzedMove, arrowOpts);
     }
 
     return {
@@ -240,11 +330,18 @@ export function App() {
       lastMove,
       classification: activeAnalyzedMove?.classification ?? null,
       arrows,
-      moveSound: activeParsedMove ? getMoveSoundType(activeParsedMove) : null,
+      moveSound: activeParsedMove
+        ? getMoveSoundType({
+            ...activeParsedMove,
+            isOpponent: activeParsedMove.color === topColor,
+          })
+        : null,
     };
   }, [
     game,
     previewLine,
+    exploration,
+    activeExplorationNode,
     activeParsedMove,
     activeAnalyzedMove,
     activePly,
@@ -252,25 +349,33 @@ export function App() {
     showBestArrow,
     showPlayedArrow,
     showRefutationArrow,
+    topColor,
   ]);
 
-  // Play move sound effect whenever the user steps through moves or preview lines
+  // Play Chess.com sound effect whenever the user steps moves, previews lines, or tests custom moves
   const prevNavRef = useRef({
     game,
     ply: activePly,
     previewStep: previewLine?.step ?? null,
     previewLabel: previewLine?.label ?? null,
+    explorationStep: exploration?.step ?? null,
+    explorationNodeId: activeExplorationNode?.id ?? null,
   });
 
   useEffect(() => {
     const prev = prevNavRef.current;
     const currentPreviewStep = previewLine?.step ?? null;
     const currentPreviewLabel = previewLine?.label ?? null;
+    const currentExplorationStep = exploration?.step ?? null;
+    const currentExplorationNodeId = activeExplorationNode?.id ?? null;
 
     const isSameGame = prev.game === game;
     const previewChanged =
       currentPreviewStep !== null &&
       (prev.previewStep !== currentPreviewStep || prev.previewLabel !== currentPreviewLabel);
+    const explorationChanged =
+      prev.explorationStep !== currentExplorationStep ||
+      prev.explorationNodeId !== currentExplorationNodeId;
     const plyChanged = prev.ply !== activePly;
 
     prevNavRef.current = {
@@ -278,32 +383,60 @@ export function App() {
       ply: activePly,
       previewStep: currentPreviewStep,
       previewLabel: currentPreviewLabel,
+      explorationStep: currentExplorationStep,
+      explorationNodeId: currentExplorationNodeId,
     };
 
     if (!isSameGame || !soundEnabled) return;
 
     if (previewChanged) {
       playChessSound(boardView.moveSound ?? 'move');
-    } else if (plyChanged && currentPreviewStep === null) {
+    } else if (explorationChanged && currentPreviewStep === null) {
+      if (currentExplorationNodeId !== null && boardView.moveSound) {
+        playChessSound(boardView.moveSound);
+      } else {
+        playChessSound('move');
+      }
+    } else if (plyChanged && currentPreviewStep === null && currentExplorationStep === null) {
       if (activePly > 0 && boardView.moveSound) {
         playChessSound(boardView.moveSound);
       } else if (activePly === 0 && prev.ply > 0) {
         playChessSound('move');
       }
     }
-  }, [game, activePly, previewLine?.step, previewLine?.label, boardView.moveSound, soundEnabled]);
+  }, [
+    game,
+    activePly,
+    previewLine?.step,
+    previewLine?.label,
+    exploration?.step,
+    activeExplorationNode?.id,
+    boardView.moveSound,
+    soundEnabled,
+  ]);
 
   const currentScore: NormalizedScore | null = useMemo(() => {
+    if (exploration) {
+      if (activeExplorationNode) {
+        return activeExplorationNode.analyzed?.evalAfter ?? activeExplorationNode.liveScore ?? null;
+      }
+      if (exploration.anchorEval) {
+        return exploration.anchorEval.score;
+      }
+    }
     if (activeAnalyzedMove) return activeAnalyzedMove.evalAfter;
     if (activePly === 0 && initialEval) return initialEval.score;
     return null;
-  }, [activeAnalyzedMove, activePly, initialEval]);
+  }, [exploration, activeExplorationNode, activeAnalyzedMove, activePly, initialEval]);
+
+  const coachMove = activeExplorationNode ? activeExplorationNode.analyzed : activeAnalyzedMove;
+  const coachParsedMove = activeExplorationNode ? activeExplorationNode.parsed : activeParsedMove;
+  const coachIsAnalyzing = activeExplorationNode ? activeExplorationNode.isEvaluating : isAnalyzing;
+  const coachLiveEval = activeExplorationNode ? activeExplorationNode.liveScore ?? null : null;
+  const coachLiveDepth = activeExplorationNode ? activeExplorationNode.liveDepth : undefined;
 
   const material = useMemo(() => getMaterialSummary(boardView.fen), [boardView.fen]);
   const sideToMove = boardView.fen.split(' ')[1] === 'b' ? 'b' : 'w';
-
-  const topColor = flipped ? 'w' : 'b';
-  const bottomColor = flipped ? 'b' : 'w';
 
   const renderPlayerBar = (color: 'w' | 'b') => {
     const isWhite = color === 'w';
@@ -354,6 +487,12 @@ export function App() {
                   lastMove={boardView.lastMove}
                   classification={boardView.classification}
                   engineArrows={boardView.arrows}
+                  onUserMove={playUserMove}
+                  onIllegalMove={() => {
+                    if (soundEnabled) {
+                      playChessSound('illegal');
+                    }
+                  }}
                 />
               </div>
             </div>
@@ -369,7 +508,7 @@ export function App() {
                 onSelectPly={setActivePly}
                 onStep={stepMove}
                 onFlip={toggleFlip}
-                isPreviewActive={Boolean(previewLine)}
+                isPreviewActive={Boolean(previewLine || exploration)}
                 variant="standalone"
               />
             )}
@@ -573,13 +712,19 @@ export function App() {
 
           {/* L Coach Card with Chess.com White Speech Bubble */}
           <MoveCoachCard
-            move={activeAnalyzedMove}
-            parsedMove={activeParsedMove}
-            isAnalyzing={isAnalyzing}
+            move={coachMove}
+            parsedMove={coachParsedMove}
+            isAnalyzing={coachIsAnalyzing}
+            liveEval={coachLiveEval}
+            liveDepth={coachLiveDepth}
             previewLine={previewLine}
+            exploration={exploration}
             onStartPreview={startPreviewLine}
             onStopPreview={stopPreviewLine}
             onStepPreview={stepPreviewLine}
+            onSelectExplorationStep={setExplorationStep}
+            onUndoExploration={undoExplorationMove}
+            onExitExploration={exitExploration}
           />
 
           {/* Evaluation Graph */}
@@ -665,7 +810,7 @@ export function App() {
               onSelectPly={setActivePly}
               onStep={stepMove}
               onFlip={toggleFlip}
-              isPreviewActive={Boolean(previewLine)}
+              isPreviewActive={Boolean(previewLine || exploration)}
             />
           )}
         </aside>

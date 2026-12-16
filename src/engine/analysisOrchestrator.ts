@@ -15,6 +15,7 @@ export interface AnalysisProgressEvent {
   nps?: number;
   analyzedMoves: AnalyzedMove[];
   summary: GameReviewSummary;
+  initialEval?: PositionEvaluation;
 }
 
 export interface RunGameAnalysisOptions {
@@ -108,6 +109,7 @@ export async function runGameAnalysis(options: RunGameAnalysisOptions): Promise<
             nps: line.nps,
             analyzedMoves: [...analyzedMoves],
             summary,
+            initialEval: evals[0],
           });
         }
       },
@@ -187,6 +189,7 @@ export async function runGameAnalysis(options: RunGameAnalysisOptions): Promise<
       currentDepth: posEval.depth,
       analyzedMoves: [...analyzedMoves],
       summary,
+      initialEval: evals[0],
     });
   }
 

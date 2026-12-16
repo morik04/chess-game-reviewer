@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
-import { Eye, Play, RotateCcw } from 'lucide-react';
+import { Eye, GitBranch, Play, RotateCcw, Undo2 } from 'lucide-react';
 import type { ParsedMove } from '../../types/chess';
+import type { NormalizedScore } from '../../types/engine';
 import type { AnalyzedMove, MoveClassification } from '../../types/review';
-import type { PreviewLineState } from '../../store/useReviewStore';
+import type { ExplorationState, PreviewLineState } from '../../store/useReviewStore';
 import { CLASSIFICATION_META } from '../../analysis/moveClassifier';
 import { formatScore, uciPvToSan } from '../../engine/uciParser';
 import { ClassificationIcon } from './ClassificationIcon';
@@ -11,10 +12,16 @@ interface MoveCoachCardProps {
   move: AnalyzedMove | null;
   parsedMove?: ParsedMove | null;
   isAnalyzing?: boolean;
+  liveEval?: NormalizedScore | null;
+  liveDepth?: number;
   previewLine: PreviewLineState | null;
+  exploration: ExplorationState | null;
   onStartPreview: (preview: PreviewLineState) => void;
   onStopPreview: () => void;
   onStepPreview: (delta: number) => void;
+  onSelectExplorationStep: (step: number) => void;
+  onUndoExploration: () => void;
+  onExitExploration: () => void;
 }
 
 /** High-contrast label colors tailored for Chess.com's light speech bubble */
@@ -37,7 +44,7 @@ function buildUnanalyzedMoveNote(parsedMove: ParsedMove, isAnalyzing?: boolean):
     return `${side} delivers checkmate with ${parsedMove.san}. The game is decided.`;
   }
   if (isAnalyzing) {
-    return `${side} plays ${parsedMove.san}. Calculating Stockfish evaluation now…`;
+    return `${side} plays ${parsedMove.san}. Calculating Stockfish evaluation and move rating…`;
   }
   if (parsedMove.isCheck) {
     return `${side} plays ${parsedMove.san}, putting the king in check.`;
@@ -76,10 +83,16 @@ export const MoveCoachCard: React.FC<MoveCoachCardProps> = ({
   move,
   parsedMove,
   isAnalyzing,
+  liveEval,
+  liveDepth,
   previewLine,
+  exploration,
   onStartPreview,
   onStopPreview,
   onStepPreview,
+  onSelectExplorationStep,
+  onUndoExploration,
+  onExitExploration,
 }) => {
   const bestPvSan = useMemo(() => {
     if (!move || !move.bestLinesBefore[0]?.pv.length) return [];
@@ -90,6 +103,79 @@ export const MoveCoachCard: React.FC<MoveCoachCardProps> = ({
     if (!move || !move.linesAfter[0]?.pv.length) return [];
     return uciPvToSan(move.fenAfter, move.linesAfter[0].pv, 6);
   }, [move]);
+
+  const renderExplorationStrip = () => {
+    if (!exploration) return null;
+    return (
+      <div className="mb-2.5 rounded-[5px] border border-[#81b64c]/30 bg-[#1e1c1a] px-2.5 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-[#a7d475]">
+            <GitBranch className="h-3.5 w-3.5 shrink-0 text-[#81b64c]" />
+            <span className="truncate">Testing variation</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {exploration.step > 0 && (
+              <button
+                type="button"
+                onClick={onUndoExploration}
+                className="inline-flex items-center gap-1 rounded bg-[#312e2b] px-2 py-0.5 text-[10px] font-bold text-[#e8e6e3] transition hover:bg-[#3f3c38] hover:text-white"
+                title="Undo last tested move and try another"
+              >
+                <Undo2 className="h-3 w-3" />
+                Undo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onExitExploration}
+              className="inline-flex items-center gap-1 rounded bg-[#312e2b] px-2 py-0.5 text-[10px] font-bold text-[#e8e6e3] transition hover:bg-[#3f3c38] hover:text-white"
+              title="Return to main game"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Game
+            </button>
+          </div>
+        </div>
+
+        {exploration.moves.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            {exploration.moves.map((node, idx) => {
+              const isCurrent = idx + 1 === exploration.step;
+              const prefix =
+                node.parsed.color === 'w'
+                  ? `${node.parsed.moveNumber}. `
+                  : idx === 0
+                    ? `${node.parsed.moveNumber}... `
+                    : '';
+              return (
+                <button
+                  key={node.id}
+                  type="button"
+                  onClick={() => onSelectExplorationStep(idx + 1)}
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold transition ${
+                    isCurrent
+                      ? 'bg-[#81b64c] text-white'
+                      : 'bg-[#2c2926] text-[#d5d3ce] hover:bg-[#3a3632]'
+                  }`}
+                >
+                  <span>
+                    {prefix}
+                    {node.parsed.san}
+                  </span>
+                  {node.analyzed && (
+                    <ClassificationIcon
+                      classification={node.analyzed.classification}
+                      className="h-3.5 w-3.5"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   if (previewLine) {
     return (
@@ -143,10 +229,15 @@ export const MoveCoachCard: React.FC<MoveCoachCardProps> = ({
   }
 
   if (!move) {
+    const liveScoreStr = liveEval ? formatScore(liveEval) : null;
+    const liveWhiteAhead =
+      liveEval && (liveEval.type === 'mate' ? liveEval.value > 0 : liveEval.value >= 0);
+
     return (
       <div className="border-b border-white/[0.07] bg-[#262421] px-4 py-3">
+        {renderExplorationStrip()}
         <div className="flex items-start gap-3">
-          <LCoachAvatar />
+          <LCoachAvatar ringColor={exploration ? '#81b64c' : undefined} />
 
           <div className="relative min-w-0 flex-1 rounded-lg bg-[#f4f3ef] px-3.5 py-2.5 text-xs text-[#312e2b] shadow-sm">
             <span
@@ -160,9 +251,26 @@ export const MoveCoachCard: React.FC<MoveCoachCardProps> = ({
                     {parsedMove.moveNumber}.{parsedMove.color === 'b' ? '.. ' : ' '}
                     {parsedMove.san}
                   </span>
-                  <span className="rounded bg-[#e4e2dc] px-1.5 py-0.5 text-[10px] font-bold text-[#66625c]">
-                    {isAnalyzing ? 'Analyzing…' : 'Pending'}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {liveScoreStr && (
+                      <span
+                        className={`rounded-[4px] px-1.5 py-0.5 font-mono text-[11px] font-extrabold ${
+                          liveWhiteAhead
+                            ? 'bg-[#e2e0d8] text-[#262421]'
+                            : 'bg-[#312e2b] text-white'
+                        }`}
+                      >
+                        {liveScoreStr}
+                      </span>
+                    )}
+                    <span className="rounded bg-[#e4e2dc] px-1.5 py-0.5 text-[10px] font-bold text-[#66625c]">
+                      {isAnalyzing
+                        ? liveDepth
+                          ? `d${liveDepth}…`
+                          : 'Analyzing…'
+                        : 'Pending'}
+                    </span>
+                  </div>
                 </div>
                 <p className="mt-1 leading-snug text-[#4b4843]">
                   {buildUnanalyzedMoveNote(parsedMove, isAnalyzing)}
@@ -173,8 +281,8 @@ export const MoveCoachCard: React.FC<MoveCoachCardProps> = ({
                 <div className="text-[13px] font-extrabold text-[#262421]">Starting Position</div>
                 <p className="mt-1 leading-snug text-[#4b4843]">
                   {isAnalyzing
-                    ? 'Calculating this game with Stockfish now — step through the moves as my analysis loads.'
-                    : "Step through the moves — I'll point out every strong find, mistake, and refutation."}
+                    ? 'Calculating this game with Stockfish now — step through the moves or drag pieces to test lines.'
+                    : 'Step through the moves or drag any piece on the board to test out alternative moves.'}
                 </p>
               </>
             )}
@@ -197,6 +305,8 @@ export const MoveCoachCard: React.FC<MoveCoachCardProps> = ({
 
   return (
     <div className="border-b border-white/[0.07] bg-[#262421] px-4 py-3">
+      {renderExplorationStrip()}
+
       {/* L Portrait + Chess.com White Speech Bubble */}
       <div className="flex items-start gap-3">
         <LCoachAvatar ringColor={meta.color} />
