@@ -19,10 +19,25 @@ export const MoveList: React.FC<MoveListProps> = ({
   openingName,
   onSelectPly,
 }) => {
+  const listRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const container = listRef.current;
+    const activeEl = activeRef.current;
+    if (!container || !activeEl) return;
+
+    // Only scroll within the move list's own scroll box — never scroll the page window
+    if (container.scrollHeight <= container.clientHeight) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const elRect = activeEl.getBoundingClientRect();
+
+    if (elRect.top < containerRect.top) {
+      container.scrollTop += elRect.top - containerRect.top;
+    } else if (elRect.bottom > containerRect.bottom) {
+      container.scrollTop += elRect.bottom - containerRect.bottom;
+    }
   }, [activePly]);
 
   const analyzedByPly = new Map<number, AnalyzedMove>();
@@ -86,7 +101,7 @@ export const MoveList: React.FC<MoveListProps> = ({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto">
+      <div ref={listRef} className="flex-1 overflow-y-auto">
         {rows.map((row) => (
           <div
             key={row.moveNumber}
