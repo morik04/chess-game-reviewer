@@ -16,6 +16,7 @@ interface PlaybackControlsProps {
   onStep: (delta: number) => void;
   onFlip: () => void;
   isPreviewActive: boolean;
+  variant?: 'docked' | 'standalone';
 }
 
 export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
@@ -25,6 +26,7 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
   onStep,
   onFlip,
   isPreviewActive,
+  variant = 'docked',
 }) => {
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
 
@@ -88,7 +90,13 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
     'flex flex-1 items-center justify-center rounded-[4px] bg-[#312e2b] py-2.5 text-[#cfccc7] transition hover:bg-[#3f3c38] hover:text-white disabled:cursor-not-allowed disabled:opacity-35';
 
   return (
-    <div className="flex items-center gap-1.5 border-t border-white/[0.07] bg-[#211f1c] px-3 py-2.5">
+    <div
+      className={`flex items-center gap-1.5 bg-[#211f1c] ${
+        variant === 'standalone'
+          ? 'mt-1 rounded-[6px] border border-white/[0.07] p-2 shadow-[0_4px_14px_rgba(0,0,0,0.35)]'
+          : 'border-t border-white/[0.07] px-3 py-2.5'
+      }`}
+    >
       <button
         type="button"
         onClick={() => {

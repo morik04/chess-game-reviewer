@@ -80,6 +80,18 @@ export function App() {
 
   const [rightTab, setRightTab] = useState<'moves' | 'summary'>('moves');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Automatically start Stockfish review on initial load (including the default sample game)
   const hasAutoAnalyzedRef = useRef(false);
@@ -348,6 +360,19 @@ export function App() {
 
             {/* Bottom Player */}
             <div className="pl-8 sm:pl-9">{renderPlayerBar(bottomColor)}</div>
+
+            {/* Mobile Playback Controls directly under the board */}
+            {!isDesktop && (
+              <PlaybackControls
+                activePly={activePly}
+                totalPlies={game?.moves.length ?? 0}
+                onSelectPly={setActivePly}
+                onStep={stepMove}
+                onFlip={toggleFlip}
+                isPreviewActive={Boolean(previewLine)}
+                variant="standalone"
+              />
+            )}
           </div>
         </section>
 
@@ -632,15 +657,17 @@ export function App() {
             </div>
           )}
 
-          {/* Docked Playback Controls */}
-          <PlaybackControls
-            activePly={activePly}
-            totalPlies={game?.moves.length ?? 0}
-            onSelectPly={setActivePly}
-            onStep={stepMove}
-            onFlip={toggleFlip}
-            isPreviewActive={Boolean(previewLine)}
-          />
+          {/* Desktop Docked Playback Controls */}
+          {isDesktop && (
+            <PlaybackControls
+              activePly={activePly}
+              totalPlies={game?.moves.length ?? 0}
+              onSelectPly={setActivePly}
+              onStep={stepMove}
+              onFlip={toggleFlip}
+              isPreviewActive={Boolean(previewLine)}
+            />
+          )}
         </aside>
       </main>
 
