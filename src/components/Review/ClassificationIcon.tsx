@@ -14,7 +14,6 @@ interface ClassificationIconProps {
 export const ClassificationIcon: React.FC<ClassificationIconProps> = React.memo(
   ({ classification, className = 'h-5 w-5', title }) => {
     const meta = CLASSIFICATION_META[classification];
-    const gradId = React.useId();
 
     const renderGlyph = () => {
       switch (classification) {
@@ -166,18 +165,9 @@ export const ClassificationIcon: React.FC<ClassificationIconProps> = React.memo(
         aria-label={title ?? meta.label}
         shapeRendering="geometricPrecision"
       >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.18" />
-            <stop offset="55%" stopColor="#ffffff" stopOpacity="0" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0.18" />
-          </linearGradient>
-        </defs>
         {title && <title>{title}</title>}
         {/* Base vibrant circle */}
         <circle cx="12" cy="12" r="11.4" fill={meta.color} />
-        {/* Subtle depth sheen */}
-        <circle cx="12" cy="12" r="11.4" fill={`url(#${gradId})`} />
         {/* Subtle crisp inner edge */}
         <circle cx="12" cy="12" r="11.0" fill="none" stroke="rgba(0,0,0,0.16)" strokeWidth="0.75" />
         {/* Crisp vector glyph */}

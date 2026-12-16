@@ -24,7 +24,7 @@ export const ClassificationBadge: React.FC<ClassificationBadgeProps> = ({
 
   return (
     <div
-      className="pointer-events-none absolute z-40"
+      className="pointer-events-none absolute z-40 rounded-full shadow-[0_2px_4px_rgba(0,0,0,0.5)]"
       style={{
         left: `${leftPct}%`,
         top: `${topPct}%`,
@@ -33,7 +33,6 @@ export const ClassificationBadge: React.FC<ClassificationBadgeProps> = ({
         minWidth: '24px',
         minHeight: '24px',
         transform: 'translate(-66%, -20%)',
-        filter: 'drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5))',
       }}
       title={`${meta.label}: ${meta.description}`}
     >

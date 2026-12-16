@@ -190,6 +190,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       {/* Layer 4: Classification Badge on destination square */}
       {lastMove && classification && (
         <ClassificationBadge
+          key={`${lastMove.to}-${classification}`}
           square={lastMove.to}
           classification={classification}
           flipped={flipped}
