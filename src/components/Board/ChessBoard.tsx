@@ -170,7 +170,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           return (
             <div
               key={`${p.square}-${p.color}${p.type}`}
-              className="absolute p-[3%] transition-transform duration-150 ease-out"
+              className="absolute flex items-center justify-center transition-transform duration-150 ease-out"
               style={{
                 width: '12.5%',
                 height: '12.5%',
@@ -178,7 +178,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 filter: 'drop-shadow(0 2px 2px rgba(0,0,0,0.28))',
               }}
             >
-              <PieceSvg color={p.color} type={p.type} />
+              <PieceSvg color={p.color} type={p.type} className="h-[96%] w-[96%]" />
             </div>
           );
         })}

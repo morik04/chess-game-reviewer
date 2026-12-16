@@ -38,6 +38,7 @@ interface ReviewState {
   showBestArrow: boolean;
   showPlayedArrow: boolean;
   showRefutationArrow: boolean;
+  soundEnabled: boolean;
   boardTheme: BoardTheme;
   isImportOpen: boolean;
 
@@ -51,6 +52,7 @@ interface ReviewState {
   setShowBestArrow: (v: boolean) => void;
   setShowPlayedArrow: (v: boolean) => void;
   setShowRefutationArrow: (v: boolean) => void;
+  setSoundEnabled: (v: boolean) => void;
   setBoardTheme: (theme: BoardTheme) => void;
   setImportOpen: (open: boolean) => void;
   startPreviewLine: (preview: PreviewLineState) => void;
@@ -80,6 +82,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   showBestArrow: true,
   showPlayedArrow: true,
   showRefutationArrow: false,
+  soundEnabled: true,
   boardTheme: 'classic',
   isImportOpen: false,
 
@@ -217,6 +220,8 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   setShowPlayedArrow: (v) => set({ showPlayedArrow: v }),
 
   setShowRefutationArrow: (v) => set({ showRefutationArrow: v }),
+
+  setSoundEnabled: (v) => set({ soundEnabled: v }),
 
   setBoardTheme: (theme) => set({ boardTheme: theme }),
 

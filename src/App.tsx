@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   BarChart3,
@@ -8,6 +8,8 @@ import {
   Play,
   Settings,
   Square,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useReviewStore, type BoardTheme } from './store/useReviewStore';
@@ -15,6 +17,7 @@ import { DEPTH_PRESETS, type AnalysisDepthPreset, type ArrowSpec } from './types
 import type { NormalizedScore } from './types/engine';
 import { CLASSIFICATION_META } from './analysis/moveClassifier';
 import { getMaterialSummary } from './chess/material';
+import { getMoveSoundType, playChessSound, type ChessSoundType } from './audio/chessSounds';
 import { ChessBoard } from './components/Board/ChessBoard';
 import { EvalBar } from './components/Review/EvalBar';
 import { EvalGraph } from './components/Review/EvalGraph';
@@ -47,6 +50,7 @@ export function App() {
     showBestArrow,
     showPlayedArrow,
     showRefutationArrow,
+    soundEnabled,
     boardTheme,
     isImportOpen,
     loadPgn,
@@ -59,6 +63,7 @@ export function App() {
     setShowBestArrow,
     setShowPlayedArrow,
     setShowRefutationArrow,
+    setSoundEnabled,
     setBoardTheme,
     setImportOpen,
     startPreviewLine,
@@ -87,6 +92,7 @@ export function App() {
     if (previewLine) {
       const chess = new Chess(previewLine.baseFen);
       let last: { from: string; to: string } | null = null;
+      let moveSound: ChessSoundType | null = null;
       for (let i = 0; i < previewLine.step; i++) {
         const uci = previewLine.uciMoves[i];
         if (!uci || uci.length < 4) break;
@@ -96,6 +102,15 @@ export function App() {
         const moved = chess.move({ from, to, promotion });
         if (!moved) break;
         last = { from, to };
+        if (i === previewLine.step - 1) {
+          moveSound = getMoveSoundType({
+            isCheckmate: chess.isCheckmate(),
+            isCheck: chess.inCheck(),
+            promotion: moved.promotion,
+            isCastle: moved.flags.includes('k') || moved.flags.includes('q'),
+            isCapture: moved.flags.includes('c') || moved.flags.includes('e'),
+          });
+        }
       }
 
       const arrows: ArrowSpec[] = [];
@@ -116,6 +131,7 @@ export function App() {
         lastMove: last,
         classification: null,
         arrows,
+        moveSound,
       };
     }
 
@@ -195,6 +211,7 @@ export function App() {
       lastMove,
       classification: activeAnalyzedMove?.classification ?? null,
       arrows,
+      moveSound: activeParsedMove ? getMoveSoundType(activeParsedMove) : null,
     };
   }, [
     game,
@@ -207,6 +224,45 @@ export function App() {
     showPlayedArrow,
     showRefutationArrow,
   ]);
+
+  // Play move sound effect whenever the user steps through moves or preview lines
+  const prevNavRef = useRef({
+    game,
+    ply: activePly,
+    previewStep: previewLine?.step ?? null,
+    previewLabel: previewLine?.label ?? null,
+  });
+
+  useEffect(() => {
+    const prev = prevNavRef.current;
+    const currentPreviewStep = previewLine?.step ?? null;
+    const currentPreviewLabel = previewLine?.label ?? null;
+
+    const isSameGame = prev.game === game;
+    const previewChanged =
+      currentPreviewStep !== null &&
+      (prev.previewStep !== currentPreviewStep || prev.previewLabel !== currentPreviewLabel);
+    const plyChanged = prev.ply !== activePly;
+
+    prevNavRef.current = {
+      game,
+      ply: activePly,
+      previewStep: currentPreviewStep,
+      previewLabel: currentPreviewLabel,
+    };
+
+    if (!isSameGame || !soundEnabled) return;
+
+    if (previewChanged) {
+      playChessSound(boardView.moveSound ?? 'move');
+    } else if (plyChanged && currentPreviewStep === null) {
+      if (activePly > 0 && boardView.moveSound) {
+        playChessSound(boardView.moveSound);
+      } else if (activePly === 0 && prev.ply > 0) {
+        playChessSound('move');
+      }
+    }
+  }, [game, activePly, previewLine?.step, previewLine?.label, boardView.moveSound, soundEnabled]);
 
   const currentScore: NormalizedScore | null = useMemo(() => {
     if (activeAnalyzedMove) return activeAnalyzedMove.evalAfter;
@@ -325,6 +381,21 @@ export function App() {
               </button>
             )}
 
+            {/* Sound Toggle */}
+            <button
+              type="button"
+              onClick={() => setSoundEnabled(!soundEnabled)}
+              className={`rounded-lg border p-1.5 transition ${
+                soundEnabled
+                  ? 'border-neutral-800 bg-neutral-900 text-emerald-400 hover:bg-neutral-800'
+                  : 'border-neutral-800 bg-neutral-900 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300'
+              }`}
+              aria-label={soundEnabled ? 'Mute move sound effects' : 'Enable move sound effects'}
+              title={soundEnabled ? 'Sound effects: On' : 'Sound effects: Off'}
+            >
+              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
+
             {/* Settings Popover */}
             <div className="relative">
               <button
@@ -375,6 +446,15 @@ export function App() {
                         type="checkbox"
                         checked={showRefutationArrow}
                         onChange={(e) => setShowRefutationArrow(e.target.checked)}
+                        className="accent-emerald-500"
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between">
+                      <span className="text-neutral-300">Move Sound Effects</span>
+                      <input
+                        type="checkbox"
+                        checked={soundEnabled}
+                        onChange={(e) => setSoundEnabled(e.target.checked)}
                         className="accent-emerald-500"
                       />
                     </label>
@@ -479,6 +559,7 @@ export function App() {
           {/* Move Coach Card */}
           <MoveCoachCard
             move={activeAnalyzedMove}
+            parsedMove={activeParsedMove}
             previewLine={previewLine}
             onStartPreview={startPreviewLine}
             onStopPreview={stopPreviewLine}
