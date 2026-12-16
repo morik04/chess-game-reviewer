@@ -42,13 +42,13 @@ interface ReviewState {
   boardTheme: BoardTheme;
   isImportOpen: boolean;
 
-  loadPgn: (rawPgn: string, autoAnalyze?: boolean) => void;
+  loadPgn: (rawPgn: string) => void;
   startAnalysis: () => Promise<void>;
   cancelAnalysis: () => void;
   setActivePly: (ply: number) => void;
   stepMove: (delta: number) => void;
   toggleFlip: () => void;
-  setDepthPreset: (preset: AnalysisDepthPreset) => void;
+  setDepthPreset: (preset: AnalysisDepthPreset, reanalyze?: boolean) => void;
   setShowBestArrow: (v: boolean) => void;
   setShowPlayedArrow: (v: boolean) => void;
   setShowRefutationArrow: (v: boolean) => void;
@@ -86,7 +86,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   boardTheme: 'classic',
   isImportOpen: false,
 
-  loadPgn: (rawPgn: string, autoAnalyze = true) => {
+  loadPgn: (rawPgn: string) => {
     get().cancelAnalysis();
     try {
       const parsed = parsePgnGame(rawPgn);
@@ -101,9 +101,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         progress: null,
         isImportOpen: false,
       });
-      if (autoAnalyze) {
-        void get().startAnalysis();
-      }
+      void get().startAnalysis();
     } catch (err) {
       set({
         error: err instanceof Error ? err.message : 'Failed to parse PGN.',
@@ -213,7 +211,12 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
 
   toggleFlip: () => set((s) => ({ flipped: !s.flipped })),
 
-  setDepthPreset: (preset) => set({ depthPreset: preset }),
+  setDepthPreset: (preset, reanalyze = false) => {
+    set({ depthPreset: preset });
+    if (reanalyze && get().game) {
+      void get().startAnalysis();
+    }
+  },
 
   setShowBestArrow: (v) => set({ showBestArrow: v }),
 

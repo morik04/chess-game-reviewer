@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
+  ArrowUpDown,
   BarChart3,
-  Cpu,
   FileText,
   List,
-  Play,
   Settings,
-  Square,
   Volume2,
   VolumeX,
   X,
@@ -33,6 +31,16 @@ function parseUciEndpoints(uci?: string): { from: string; to: string } | null {
   return { from: uci.slice(0, 2), to: uci.slice(2, 4) };
 }
 
+function formatStockfishModel(engineName?: string): string {
+  if (!engineName) return 'Stockfish 17.1 Lite';
+  const cleaned = engineName
+    .replace(/\s*\(.*?\)\s*/g, '')
+    .replace(/\bWASM\b/gi, '')
+    .trim();
+  if (!cleaned) return 'Stockfish 17.1 Lite';
+  return /lite/i.test(cleaned) ? cleaned : `${cleaned} Lite`;
+}
+
 export function App() {
   const {
     game,
@@ -54,8 +62,6 @@ export function App() {
     boardTheme,
     isImportOpen,
     loadPgn,
-    startAnalysis,
-    cancelAnalysis,
     setActivePly,
     stepMove,
     toggleFlip,
@@ -74,6 +80,17 @@ export function App() {
 
   const [rightTab, setRightTab] = useState<'moves' | 'summary'>('moves');
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Automatically start Stockfish review on initial load (including the default sample game)
+  const hasAutoAnalyzedRef = useRef(false);
+  useEffect(() => {
+    if (hasAutoAnalyzedRef.current) return;
+    hasAutoAnalyzedRef.current = true;
+    const state = useReviewStore.getState();
+    if (state.game && !state.isAnalyzing && state.analyzedMoves.length === 0) {
+      void state.startAnalysis();
+    }
+  }, []);
 
   const activeParsedMove = useMemo(() => {
     if (!game || activePly <= 0) return null;
@@ -120,8 +137,8 @@ export function App() {
         arrows.push({
           from: nextPts.from,
           to: nextPts.to,
-          color: '#34d399',
-          opacity: 0.85,
+          color: '#81b64c',
+          opacity: 0.86,
           kind: 'best',
         });
       }
@@ -198,7 +215,7 @@ export function App() {
           arrows.push({
             from: threatPts.from,
             to: threatPts.to,
-            color: '#ef4444',
+            color: '#ca3431',
             opacity: 0.8,
             kind: 'refutation',
           });
@@ -302,199 +319,17 @@ export function App() {
       ? Math.round((progress.completed / progress.total) * 100)
       : 0;
 
+  const stockfishModel = formatStockfishModel(engineStatus.engineName);
+  const openingLabel = summary?.openingName ?? game?.metadata.opening;
+
   return (
-    <div className="flex min-h-screen flex-col bg-neutral-950 text-neutral-100">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-neutral-800/90 bg-neutral-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
-              <Cpu className="h-4 w-4" />
-            </div>
-            <div>
-              <h1 className="text-sm font-bold tracking-tight text-neutral-100 sm:text-base">
-                Stockfish Chess Reviewer
-              </h1>
-              <div className="flex items-center gap-2 text-[11px] text-neutral-400">
-                <span>
-                  {engineStatus.ready
-                    ? `${engineStatus.engineName ?? 'Stockfish WASM'} (${engineStatus.variant})`
-                    : 'Client-side Stockfish 17.1 WASM'}
-                </span>
-                {game?.metadata.opening && (
-                  <>
-                    <span>•</span>
-                    <span className="hidden truncate text-amber-400/90 sm:inline">
-                      {game.metadata.opening}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {/* Depth selector */}
-            <select
-              value={depthPreset}
-              onChange={(e) => setDepthPreset(e.target.value as AnalysisDepthPreset)}
-              disabled={isAnalyzing}
-              aria-label="Analysis depth preset"
-              className="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs font-medium text-neutral-200 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
-            >
-              {(Object.keys(DEPTH_PRESETS) as AnalysisDepthPreset[]).map((key) => (
-                <option key={key} value={key}>
-                  {DEPTH_PRESETS[key].label} (d{DEPTH_PRESETS[key].depth})
-                </option>
-              ))}
-            </select>
-
-            {/* Paste PGN button */}
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-neutral-100 transition hover:bg-neutral-800"
-            >
-              <FileText className="h-3.5 w-3.5 text-emerald-400" />
-              Paste PGN
-            </button>
-
-            {/* Analyze / Stop CTA */}
-            {isAnalyzing ? (
-              <button
-                type="button"
-                onClick={cancelAnalysis}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-red-500"
-              >
-                <Square className="h-3 w-3 fill-current" />
-                Stop
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void startAnalysis()}
-                disabled={!game}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-neutral-950 shadow-md shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                {analyzedMoves.length > 0 ? 'Re-Analyze' : 'Run Review'}
-              </button>
-            )}
-
-            {/* Sound Toggle */}
-            <button
-              type="button"
-              onClick={() => setSoundEnabled(!soundEnabled)}
-              className={`rounded-lg border p-1.5 transition ${
-                soundEnabled
-                  ? 'border-neutral-800 bg-neutral-900 text-emerald-400 hover:bg-neutral-800'
-                  : 'border-neutral-800 bg-neutral-900 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-300'
-              }`}
-              aria-label={soundEnabled ? 'Mute move sound effects' : 'Enable move sound effects'}
-              title={soundEnabled ? 'Sound effects: On' : 'Sound effects: Off'}
-            >
-              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            </button>
-
-            {/* Settings Popover */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setSettingsOpen((o) => !o)}
-                className="rounded-lg border border-neutral-800 bg-neutral-900 p-1.5 text-neutral-300 transition hover:bg-neutral-800 hover:text-white"
-                aria-label="Board & arrow settings"
-                title="Board & arrow settings"
-              >
-                <Settings className="h-4 w-4" />
-              </button>
-
-              {settingsOpen && (
-                <div className="absolute right-0 mt-2 w-60 rounded-xl border border-neutral-800 bg-neutral-900 p-3.5 shadow-2xl">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-bold text-neutral-200">Display Settings</span>
-                    <button
-                      type="button"
-                      onClick={() => setSettingsOpen(false)}
-                      className="text-neutral-400 hover:text-white"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-2 border-b border-neutral-800 pb-3 text-xs">
-                    <label className="flex cursor-pointer items-center justify-between">
-                      <span className="text-neutral-300">Best Move Arrow</span>
-                      <input
-                        type="checkbox"
-                        checked={showBestArrow}
-                        onChange={(e) => setShowBestArrow(e.target.checked)}
-                        className="accent-emerald-500"
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between">
-                      <span className="text-neutral-300">Error Move Arrow</span>
-                      <input
-                        type="checkbox"
-                        checked={showPlayedArrow}
-                        onChange={(e) => setShowPlayedArrow(e.target.checked)}
-                        className="accent-emerald-500"
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between">
-                      <span className="text-neutral-300">Threat / Refutation Arrow</span>
-                      <input
-                        type="checkbox"
-                        checked={showRefutationArrow}
-                        onChange={(e) => setShowRefutationArrow(e.target.checked)}
-                        className="accent-emerald-500"
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between">
-                      <span className="text-neutral-300">Move Sound Effects</span>
-                      <input
-                        type="checkbox"
-                        checked={soundEnabled}
-                        onChange={(e) => setSoundEnabled(e.target.checked)}
-                        className="accent-emerald-500"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="pt-3">
-                    <div className="mb-1.5 text-[11px] font-semibold text-neutral-400">
-                      Board Theme
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(['classic', 'slate', 'wood'] as BoardTheme[]).map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => setBoardTheme(t)}
-                          className={`rounded-md py-1 text-xs font-medium capitalize transition ${
-                            boardTheme === t
-                              ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/60'
-                              : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
-                          }`}
-                        >
-                          {t}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Workspace */}
-      <main className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_420px]">
-        {/* Left Column: Eval Bar + Board + Player Bars */}
+    <div className="flex min-h-screen items-center justify-center bg-[#302e2b] text-[#e8e6e3]">
+      <main className="mx-auto grid w-full max-w-[1220px] grid-cols-1 items-center gap-4 px-3 py-3 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_430px] lg:px-6 lg:py-4">
+        {/* Left Column: Eval Bar + Board + Flush Player Bars */}
         <section className="flex flex-col items-center justify-center">
-          <div className="flex w-full max-w-[660px] flex-col gap-2">
+          <div className="flex w-full max-w-[min(calc(100vh-116px),700px)] flex-col gap-1.5">
             {/* Top Player */}
-            <div className="pl-9 sm:pl-10">{renderPlayerBar(topColor)}</div>
+            <div className="pl-8 sm:pl-9">{renderPlayerBar(topColor)}</div>
 
             {/* Eval Bar + Chessboard */}
             <div className="flex items-stretch gap-2">
@@ -512,22 +347,177 @@ export function App() {
             </div>
 
             {/* Bottom Player */}
-            <div className="pl-9 sm:pl-10">{renderPlayerBar(bottomColor)}</div>
+            <div className="pl-8 sm:pl-9">{renderPlayerBar(bottomColor)}</div>
           </div>
-
-          <p className="mt-3 text-center text-[11px] text-neutral-500">
-            Tip: Use <kbd className="rounded bg-neutral-800 px-1 py-0.5 text-neutral-300">←</kbd>{' '}
-            <kbd className="rounded bg-neutral-800 px-1 py-0.5 text-neutral-300">→</kbd> to step moves,{' '}
-            <kbd className="rounded bg-neutral-800 px-1 py-0.5 text-neutral-300">F</kbd> to flip, or
-            right-click &amp; drag on the board to draw custom arrows.
-          </p>
         </section>
 
-        {/* Right Column: Progress, Coach, Graph, Moves/Summary, Controls */}
-        <aside className="flex flex-col gap-3 lg:h-[calc(100vh-88px)] lg:max-h-[760px]">
+        {/* Right Column: Unified Chess.com Game Review Panel */}
+        <aside className="flex flex-col overflow-hidden rounded-[6px] bg-[#262421] shadow-[0_8px_28px_rgba(0,0,0,0.42)] lg:h-[calc(100vh-32px)] lg:max-h-[820px]">
+          {/* Panel Header */}
+          <header className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-[#211f1c] px-4 py-3">
+            <div className="min-w-0">
+              <h1 className="text-[16px] font-extrabold leading-tight tracking-tight text-white">
+                Game Review
+              </h1>
+              <div className="mt-0.5 truncate text-[11px] font-medium text-[#9e9b97]">
+                {stockfishModel}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {/* Depth selector */}
+              <select
+                value={depthPreset}
+                onChange={(e) => setDepthPreset(e.target.value as AnalysisDepthPreset, true)}
+                aria-label="Analysis depth preset"
+                className="rounded-[4px] bg-[#312e2b] px-2 py-1.5 text-[11px] font-semibold text-[#e8e6e3] transition hover:bg-[#3f3c38] focus:ring-1 focus:ring-[#81b64c] focus:outline-none"
+              >
+                {(Object.keys(DEPTH_PRESETS) as AnalysisDepthPreset[]).map((key) => (
+                  <option key={key} value={key}>
+                    {DEPTH_PRESETS[key].label} (d{DEPTH_PRESETS[key].depth})
+                  </option>
+                ))}
+              </select>
+
+              {/* Load / Paste PGN */}
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="inline-flex items-center gap-1 rounded-[4px] bg-[#312e2b] px-2.5 py-1.5 text-[11px] font-bold text-[#e8e6e3] transition hover:bg-[#3f3c38] hover:text-white"
+                title="Load PGN or sample game"
+              >
+                <FileText className="h-3.5 w-3.5 text-[#81b64c]" />
+                <span>PGN</span>
+              </button>
+
+              {/* Flip Board */}
+              <button
+                type="button"
+                onClick={toggleFlip}
+                className={`rounded-[4px] p-1.5 transition ${
+                  flipped
+                    ? 'bg-[#81b64c] text-white hover:bg-[#91c45c]'
+                    : 'bg-[#312e2b] text-[#cfccc7] hover:bg-[#3f3c38] hover:text-white'
+                }`}
+                title="Flip board"
+                aria-label="Flip board"
+              >
+                <ArrowUpDown className="h-3.5 w-3.5" />
+              </button>
+
+              {/* Sound Toggle */}
+              <button
+                type="button"
+                onClick={() => setSoundEnabled(!soundEnabled)}
+                className={`rounded-[4px] p-1.5 transition ${
+                  soundEnabled
+                    ? 'bg-[#312e2b] text-[#cfccc7] hover:bg-[#3f3c38] hover:text-white'
+                    : 'bg-[#312e2b] text-[#75726d] hover:bg-[#3f3c38] hover:text-[#cfccc7]'
+                }`}
+                aria-label={soundEnabled ? 'Mute move sound effects' : 'Enable move sound effects'}
+                title={soundEnabled ? 'Sound: On' : 'Sound: Off'}
+              >
+                {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              </button>
+
+              {/* Settings Popover */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen((o) => !o)}
+                  className={`rounded-[4px] p-1.5 transition ${
+                    settingsOpen
+                      ? 'bg-[#48443e] text-white'
+                      : 'bg-[#312e2b] text-[#cfccc7] hover:bg-[#3f3c38] hover:text-white'
+                  }`}
+                  aria-label="Board & display settings"
+                  title="Settings"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                </button>
+
+                {settingsOpen && (
+                  <div className="absolute right-0 z-40 mt-2 w-60 rounded-[6px] border border-white/10 bg-[#211f1c] p-3.5 shadow-2xl">
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">Display Settings</span>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsOpen(false)}
+                        className="text-[#9e9b97] hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 border-b border-white/[0.08] pb-3 text-xs">
+                      <label className="flex cursor-pointer items-center justify-between">
+                        <span className="text-[#d5d3ce]">Best Move Arrow</span>
+                        <input
+                          type="checkbox"
+                          checked={showBestArrow}
+                          onChange={(e) => setShowBestArrow(e.target.checked)}
+                          className="accent-[#81b64c]"
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between">
+                        <span className="text-[#d5d3ce]">Error Move Arrow</span>
+                        <input
+                          type="checkbox"
+                          checked={showPlayedArrow}
+                          onChange={(e) => setShowPlayedArrow(e.target.checked)}
+                          className="accent-[#81b64c]"
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between">
+                        <span className="text-[#d5d3ce]">Threat / Refutation Arrow</span>
+                        <input
+                          type="checkbox"
+                          checked={showRefutationArrow}
+                          onChange={(e) => setShowRefutationArrow(e.target.checked)}
+                          className="accent-[#81b64c]"
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between">
+                        <span className="text-[#d5d3ce]">Move Sound Effects</span>
+                        <input
+                          type="checkbox"
+                          checked={soundEnabled}
+                          onChange={(e) => setSoundEnabled(e.target.checked)}
+                          className="accent-[#81b64c]"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="pt-3">
+                      <div className="mb-1.5 text-[11px] font-semibold text-[#9e9b97]">
+                        Board Theme
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(['classic', 'slate', 'wood'] as BoardTheme[]).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setBoardTheme(t)}
+                            className={`rounded-[4px] py-1.5 text-xs font-semibold capitalize transition ${
+                              boardTheme === t
+                                ? 'bg-[#81b64c] text-white'
+                                : 'bg-[#312e2b] text-[#cfccc7] hover:bg-[#3f3c38]'
+                            }`}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+
           {/* Error alert */}
           {error && (
-            <div className="flex items-start justify-between gap-2 rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-200">
+            <div className="flex items-start justify-between gap-2 border-b border-red-500/30 bg-[#3a1f1f] px-4 py-2 text-xs text-red-200">
               <span>{error}</span>
               <button type="button" onClick={clearError} className="shrink-0 text-red-300 hover:text-white">
                 <X className="h-4 w-4" />
@@ -535,31 +525,32 @@ export function App() {
             </div>
           )}
 
-          {/* Analysis Progress Bar */}
+          {/* Sleek Analysis Progress Strip */}
           {isAnalyzing && progress && (
-            <div className="rounded-lg border border-emerald-500/30 bg-neutral-900 p-3">
-              <div className="mb-1.5 flex items-center justify-between text-xs">
-                <span className="font-semibold text-emerald-300">
-                  Analyzing with Stockfish… ({progress.completed}/{progress.total})
+            <div className="border-b border-white/[0.07] bg-[#1d1b19] px-4 py-2">
+              <div className="mb-1 flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-[#d5d3ce]">
+                  Reviewing game ({progress.completed}/{progress.total})
                 </span>
-                <span className="font-mono text-[11px] text-neutral-400">
+                <span className="font-mono text-[#9e9b97]">
                   {progressPct}%
-                  {progress.depth ? ` • d${progress.depth}` : ''}
+                  {progress.depth ? ` · d${progress.depth}` : ''}
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#312e2b]">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all duration-200"
+                  className="h-full rounded-full bg-[#81b64c] transition-all duration-200"
                   style={{ width: `${progressPct}%` }}
                 />
               </div>
             </div>
           )}
 
-          {/* Move Coach Card */}
+          {/* L Coach Card with Chess.com White Speech Bubble */}
           <MoveCoachCard
             move={activeAnalyzedMove}
             parsedMove={activeParsedMove}
+            isAnalyzing={isAnalyzing}
             previewLine={previewLine}
             onStartPreview={startPreviewLine}
             onStopPreview={stopPreviewLine}
@@ -577,15 +568,15 @@ export function App() {
             />
           )}
 
-          {/* Moves / Summary Tabs */}
-          <div className="flex rounded-lg border border-neutral-800 bg-neutral-900 p-1 text-xs font-semibold">
+          {/* Chess.com Underline Tabs */}
+          <div className="flex border-b border-white/[0.07] bg-[#211f1c] text-xs font-bold">
             <button
               type="button"
               onClick={() => setRightTab('moves')}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
+              className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2.5 transition ${
                 rightTab === 'moves'
-                  ? 'bg-neutral-800 text-white'
-                  : 'text-neutral-400 hover:text-neutral-200'
+                  ? 'border-[#81b64c] text-white'
+                  : 'border-transparent text-[#9e9b97] hover:text-[#e8e6e3]'
               }`}
             >
               <List className="h-3.5 w-3.5" />
@@ -594,16 +585,16 @@ export function App() {
             <button
               type="button"
               onClick={() => setRightTab('summary')}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 transition ${
+              className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2.5 transition ${
                 rightTab === 'summary'
-                  ? 'bg-neutral-800 text-white'
-                  : 'text-neutral-400 hover:text-neutral-200'
+                  ? 'border-[#81b64c] text-white'
+                  : 'border-transparent text-[#9e9b97] hover:text-[#e8e6e3]'
               }`}
             >
               <BarChart3 className="h-3.5 w-3.5" />
               Summary
               {summary && (
-                <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                <span className="rounded-[3px] bg-[#312e2b] px-1.5 py-0.5 text-[10px] font-bold text-[#d5d3ce]">
                   {summary.white.accuracy.toFixed(0)} / {summary.black.accuracy.toFixed(0)}
                 </span>
               )}
@@ -616,6 +607,7 @@ export function App() {
               moves={game?.moves ?? []}
               analyzedMoves={analyzedMoves}
               activePly={activePly}
+              openingName={openingLabel}
               onSelectPly={setActivePly}
             />
           ) : summary ? (
@@ -627,14 +619,20 @@ export function App() {
               />
             </div>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-neutral-800 bg-neutral-900/70 p-6 text-center text-xs text-neutral-400">
-              <BarChart3 className="mb-2 h-8 w-8 text-neutral-600" />
-              <p className="font-medium text-neutral-300">No review summary yet</p>
-              <p className="mt-1">Click &ldquo;Run Review&rdquo; to analyze this game with Stockfish.</p>
+            <div className="flex flex-1 flex-col items-center justify-center bg-[#262421] p-6 text-center text-xs text-[#9e9b97]">
+              <BarChart3 className="mb-2 h-8 w-8 text-[#5d5a56]" />
+              <p className="font-semibold text-[#d5d3ce]">
+                {isAnalyzing ? 'Reviewing game…' : 'No review summary yet'}
+              </p>
+              <p className="mt-1">
+                {isAnalyzing
+                  ? 'Accuracy and move counts will appear as analysis finishes.'
+                  : 'Select a depth or load a PGN to run Game Review.'}
+              </p>
             </div>
           )}
 
-          {/* Playback Controls */}
+          {/* Docked Playback Controls */}
           <PlaybackControls
             activePly={activePly}
             totalPlies={game?.moves.length ?? 0}
@@ -652,7 +650,7 @@ export function App() {
         initialPgn={game?.rawPgn ?? ''}
         depthPreset={depthPreset}
         error={error}
-        onChangeDepth={setDepthPreset}
+        onChangeDepth={(preset) => setDepthPreset(preset, false)}
         onClose={() => setImportOpen(false)}
         onSubmitPgn={loadPgn}
       />

@@ -16,32 +16,31 @@ export const EvalBar: React.FC<EvalBarProps> = ({ score, flipped }) => {
   const whiteAhead =
     effectiveScore.type === 'mate' ? effectiveScore.value > 0 : effectiveScore.value >= 0;
 
-  // When not flipped, White is at the bottom; when flipped, White is at the top.
   const whiteHeight = `${whitePercent}%`;
   const showLabelAtBottom = flipped ? !whiteAhead : whiteAhead;
 
   return (
     <div
-      className="relative flex h-full w-7 shrink-0 flex-col overflow-hidden rounded-md bg-neutral-800 shadow-lg ring-1 ring-white/10 sm:w-8"
+      className="relative flex w-6 shrink-0 self-stretch flex-col overflow-hidden rounded-[3px] bg-[#403d39] shadow-[0_4px_14px_rgba(0,0,0,0.35)] ring-1 ring-black/30 sm:w-7"
       title={`Evaluation: ${label}`}
       aria-label={`Engine evaluation ${label}`}
     >
-      {/* Black background fills entire bar; White fill anchors to bottom or top */}
+      {/* White advantage bar */}
       <div
-        className={`absolute right-0 left-0 bg-neutral-100 transition-all duration-300 ease-out ${
+        className={`absolute right-0 left-0 bg-[#ffffff] transition-all duration-300 ease-out ${
           flipped ? 'top-0' : 'bottom-0'
         }`}
         style={{ height: whiteHeight }}
       />
 
       {/* Midpoint tick */}
-      <div className="pointer-events-none absolute top-1/2 right-0 left-0 h-[1px] bg-neutral-500/50" />
+      <div className="pointer-events-none absolute top-1/2 right-0 left-0 h-[1px] bg-black/20" />
 
       {/* Numeric eval badge */}
       <span
-        className={`pointer-events-none absolute right-0 left-0 text-center text-[10px] font-bold tracking-tight ${
-          showLabelAtBottom ? 'bottom-1.5' : 'top-1.5'
-        } ${whiteAhead ? 'text-neutral-900' : 'text-neutral-100'}`}
+        className={`pointer-events-none absolute right-0 left-0 text-center text-[10px] font-extrabold tracking-tight ${
+          showLabelAtBottom ? 'bottom-1' : 'top-1'
+        } ${whiteAhead ? 'text-[#403d39]' : 'text-[#ffffff]'}`}
       >
         {label.replace(/^\+/, '')}
       </span>

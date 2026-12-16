@@ -99,7 +99,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
-      className="relative aspect-square w-full select-none overflow-hidden rounded-lg shadow-2xl ring-1 ring-white/10"
+      className="relative aspect-square w-full select-none overflow-hidden rounded-[4px] shadow-[0_6px_24px_rgba(0,0,0,0.45)]"
       role="region"
       aria-label="Chessboard"
     >

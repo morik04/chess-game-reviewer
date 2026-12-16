@@ -14,6 +14,15 @@ describe('pgnParser', () => {
     expect(parsed.moves[parsed.moves.length - 1].isCheckmate).toBe(true);
   });
 
+  it('parses all famous sample games cleanly through checkmate', () => {
+    expect(SAMPLE_GAMES.length).toBe(3);
+    for (const sample of SAMPLE_GAMES) {
+      const parsed = parsePgnGame(sample.pgn);
+      expect(parsed.moves.length).toBeGreaterThan(20);
+      expect(parsed.moves[parsed.moves.length - 1].isCheckmate).toBe(true);
+    }
+  });
+
   it('strips Chess.com clock comments, eval tags, NAGs, and variations', () => {
     const messyPgn = `[Event "Live Chess"]
 [White "Alice"]

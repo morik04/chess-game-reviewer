@@ -20,7 +20,7 @@ export const EvalGraph: React.FC<EvalGraphProps> = ({
   onSelectPly,
 }) => {
   const width = 400;
-  const height = 96;
+  const height = 84;
 
   const points = useMemo(() => {
     const startWin = initialScore ? scoreToWinPercent(initialScore, 'w') : 50;
@@ -81,23 +81,18 @@ export const EvalGraph: React.FC<EvalGraphProps> = ({
   const cursorX = totalPlies > 0 ? (activePly / totalPlies) * width : 0;
 
   return (
-    <div className="rounded-lg border border-neutral-800 bg-neutral-900/90 p-2.5">
-      <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-neutral-400">
-        <span>Evaluation Graph</span>
-        <span>Click to jump to move</span>
-      </div>
-
+    <div className="border-b border-white/[0.07] bg-[#211f1c] px-4 py-2.5">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
         onClick={handleSvgClick}
-        className="h-20 w-full cursor-pointer overflow-hidden rounded bg-neutral-950 ring-1 ring-neutral-800"
+        className="h-16 w-full cursor-pointer overflow-hidden rounded-[3px] bg-[#403d39]"
         role="img"
         aria-label="Game evaluation over time"
       >
         {/* Black background + White filled area below the curve */}
-        <rect x="0" y="0" width={width} height={height} fill="#262626" />
-        {whiteAreaPath && <path d={whiteAreaPath} fill="#e5e5e5" fillOpacity="0.9" />}
+        <rect x="0" y="0" width={width} height={height} fill="#403d39" />
+        {whiteAreaPath && <path d={whiteAreaPath} fill="#e8e6e1" />}
 
         {/* Equal 0.0 midline */}
         <line
@@ -105,15 +100,10 @@ export const EvalGraph: React.FC<EvalGraphProps> = ({
           y1={height / 2}
           x2={width}
           y2={height / 2}
-          stroke="#737373"
-          strokeWidth="1"
-          strokeDasharray="3 3"
+          stroke="#7c7974"
+          strokeWidth="0.9"
+          strokeOpacity="0.65"
         />
-
-        {/* Curve stroke */}
-        {linePath && (
-          <path d={linePath} fill="none" stroke="#10b981" strokeWidth="1.5" strokeOpacity="0.6" />
-        )}
 
         {/* Key moment markers (blunders, mistakes, great, brilliant) */}
         {points.map((p) =>
@@ -122,10 +112,10 @@ export const EvalGraph: React.FC<EvalGraphProps> = ({
               key={p.ply}
               cx={p.x}
               cy={p.y}
-              r="3.2"
+              r="3"
               fill={p.dotColor}
-              stroke="#0a0a0a"
-              strokeWidth="1"
+              stroke="#211f1c"
+              strokeWidth="0.9"
             />
           ) : null
         )}
@@ -136,7 +126,7 @@ export const EvalGraph: React.FC<EvalGraphProps> = ({
           y1="0"
           x2={cursorX}
           y2={height}
-          stroke="#34d399"
+          stroke="#81b64c"
           strokeWidth="2"
         />
       </svg>

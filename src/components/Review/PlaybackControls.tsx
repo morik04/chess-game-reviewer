@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Pause,
   Play,
-  RefreshCw,
 } from 'lucide-react';
 
 interface PlaybackControlsProps {
@@ -85,10 +85,10 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
   }, [onStep, onSelectPly, onFlip, totalPlies]);
 
   const btnClass =
-    'flex flex-1 items-center justify-center rounded-md bg-neutral-800/90 py-2 text-neutral-200 transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-40';
+    'flex flex-1 items-center justify-center rounded-[4px] bg-[#312e2b] py-2.5 text-[#cfccc7] transition hover:bg-[#3f3c38] hover:text-white disabled:cursor-not-allowed disabled:opacity-35';
 
   return (
-    <div className="flex items-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900/90 p-2">
+    <div className="flex items-center gap-1.5 border-t border-white/[0.07] bg-[#211f1c] px-3 py-2.5">
       <button
         type="button"
         onClick={() => {
@@ -97,7 +97,7 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
         }}
         disabled={!isPreviewActive && activePly === 0}
         className={btnClass}
-        title="Start (Home)"
+        title="Start"
         aria-label="Go to start"
       >
         <ChevronsLeft className="h-4 w-4" />
@@ -111,18 +111,20 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
         }}
         disabled={!isPreviewActive && activePly === 0}
         className={btnClass}
-        title="Previous move (Left Arrow)"
+        title="Previous move"
         aria-label="Previous move"
       >
-        <ChevronLeft className="h-4 w-4" />
+        <ChevronLeft className="h-5 w-5" />
       </button>
 
       <button
         type="button"
         onClick={() => setIsAutoPlaying((p) => !p)}
         disabled={isPreviewActive || totalPlies === 0}
-        className={`${btnClass} ${isAutoPlaying ? 'bg-emerald-600 text-white hover:bg-emerald-500' : ''}`}
-        title="Auto-play (Space)"
+        className={`${btnClass} ${
+          isAutoPlaying ? '!bg-[#81b64c] !text-white hover:!bg-[#91c45c]' : ''
+        }`}
+        title={isAutoPlaying ? 'Pause' : 'Play'}
         aria-label={isAutoPlaying ? 'Pause auto-play' : 'Start auto-play'}
       >
         {isAutoPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -136,10 +138,10 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
         }}
         disabled={!isPreviewActive && activePly >= totalPlies}
         className={btnClass}
-        title="Next move (Right Arrow)"
+        title="Next move"
         aria-label="Next move"
       >
-        <ChevronRight className="h-4 w-4" />
+        <ChevronRight className="h-5 w-5" />
       </button>
 
       <button
@@ -150,7 +152,7 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
         }}
         disabled={!isPreviewActive && activePly >= totalPlies}
         className={btnClass}
-        title="End (End)"
+        title="End"
         aria-label="Go to end"
       >
         <ChevronsRight className="h-4 w-4" />
@@ -159,11 +161,11 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
       <button
         type="button"
         onClick={onFlip}
-        className="flex items-center justify-center rounded-md bg-neutral-800/90 px-3 py-2 text-neutral-200 transition hover:bg-neutral-700"
-        title="Flip board (F)"
+        className="flex items-center justify-center rounded-[4px] bg-[#312e2b] px-3 py-2.5 text-[#cfccc7] transition hover:bg-[#3f3c38] hover:text-white"
+        title="Flip board"
         aria-label="Flip board"
       >
-        <RefreshCw className="h-4 w-4" />
+        <ArrowUpDown className="h-4 w-4" />
       </button>
     </div>
   );

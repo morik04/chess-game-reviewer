@@ -1,6 +1,7 @@
 import React from 'react';
 import type { GameReviewSummary, MoveClassification } from '../../types/review';
 import { CLASSIFICATION_META } from '../../analysis/moveClassifier';
+import { ClassificationIcon } from './ClassificationIcon';
 
 interface GameSummaryProps {
   summary: GameReviewSummary;
@@ -22,31 +23,31 @@ const SUMMARY_ROWS: MoveClassification[] = [
 
 export const GameSummary: React.FC<GameSummaryProps> = ({ summary, whiteName, blackName }) => {
   return (
-    <div className="rounded-lg border border-neutral-800 bg-neutral-900/90 p-3">
+    <div className="bg-[#262421] px-4 py-3">
       {/* Accuracy Header */}
-      <div className="mb-3 grid grid-cols-3 items-center gap-2 border-b border-neutral-800 pb-3 text-center">
-        <div>
-          <div className="truncate text-xs text-neutral-400">{whiteName}</div>
-          <div className="mt-1 inline-block rounded-md bg-neutral-100 px-2.5 py-1 text-base font-extrabold text-neutral-950">
-            {summary.white.accuracy.toFixed(1)}%
+      <div className="mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-white/[0.07] pb-3.5 text-center">
+        <div className="min-w-0">
+          <div className="truncate text-xs font-semibold text-[#bab7b2]">{whiteName}</div>
+          <div className="mt-1.5 inline-block min-w-[68px] rounded-[4px] bg-white px-3 py-1 text-base font-extrabold text-[#262421]">
+            {summary.white.accuracy.toFixed(1)}
           </div>
         </div>
-        <div className="text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+        <div className="text-[11px] font-bold tracking-wide text-[#8b8883] uppercase">
           Accuracy
         </div>
-        <div>
-          <div className="truncate text-xs text-neutral-400">{blackName}</div>
-          <div className="mt-1 inline-block rounded-md bg-neutral-800 px-2.5 py-1 text-base font-extrabold text-neutral-100 ring-1 ring-neutral-700">
-            {summary.black.accuracy.toFixed(1)}%
+        <div className="min-w-0">
+          <div className="truncate text-xs font-semibold text-[#bab7b2]">{blackName}</div>
+          <div className="mt-1.5 inline-block min-w-[68px] rounded-[4px] bg-[#1b1a18] px-3 py-1 text-base font-extrabold text-white ring-1 ring-white/15">
+            {summary.black.accuracy.toFixed(1)}
           </div>
         </div>
       </div>
 
       {/* Opening name */}
       {summary.openingName && (
-        <div className="mb-2.5 flex items-center justify-center gap-1.5 text-xs text-neutral-300">
+        <div className="mb-3 flex items-center justify-center gap-1.5 text-xs text-[#bab7b2]">
           {summary.openingEco && (
-            <span className="rounded bg-neutral-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-400">
+            <span className="rounded-[3px] bg-[#312e2b] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#d5d3ce]">
               {summary.openingEco}
             </span>
           )}
@@ -69,20 +70,28 @@ export const GameSummary: React.FC<GameSummaryProps> = ({ summary, whiteName, bl
           }
 
           return (
-            <div key={cls} className="grid grid-cols-3 items-center py-0.5">
-              <div className="text-center font-bold" style={{ color: wCount > 0 ? meta.color : '#525252' }}>
+            <div
+              key={cls}
+              className="grid grid-cols-3 items-center rounded-[3px] py-1 odd:bg-white/[0.02]"
+            >
+              <div
+                className="text-center text-[13px] font-extrabold"
+                style={{ color: wCount > 0 ? meta.color : '#5d5a56' }}
+              >
                 {wCount}
               </div>
-              <div className="flex items-center justify-center gap-1.5 text-neutral-300">
-                <span
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white"
-                  style={{ backgroundColor: meta.color }}
-                >
-                  {meta.symbol}
-                </span>
+              <div className="flex items-center justify-center gap-1.5 font-semibold text-[#d5d3ce]">
+                <ClassificationIcon
+                  classification={cls}
+                  className="h-[18px] w-[18px]"
+                  title={meta.label}
+                />
                 <span>{meta.label}</span>
               </div>
-              <div className="text-center font-bold" style={{ color: bCount > 0 ? meta.color : '#525252' }}>
+              <div
+                className="text-center text-[13px] font-extrabold"
+                style={{ color: bCount > 0 ? meta.color : '#5d5a56' }}
+              >
                 {bCount}
               </div>
             </div>
